@@ -161,14 +161,42 @@
     font-weight:600;
     flex:0 0 auto;
   }
-  .custom-range-row select{
+  .custom-range-row input[type="number"]{
     flex:1 1 auto;
     min-width:0;
     width:auto;
+    font:inherit;
+    font-size:15px;
+    color:var(--ink);
+    background:var(--surface-alt);
+    border:1px solid var(--border);
+    border-radius:10px;
+    padding:10px 10px;
+    text-align:center;
+  }
+  .custom-range-row input[type="number"]:focus-visible{
+    outline:2px solid var(--accent-strong);
+    outline-offset:1px;
   }
   .custom-range-row .custom-range-sep{
     flex:0 0 auto;
     color:var(--ink-soft);
+  }
+  .custom-range-row .custom-range-clear{
+    flex:0 0 auto;
+    font:inherit;
+    font-size:13px;
+    font-weight:600;
+    color:var(--accent-strong);
+    background:var(--surface);
+    border:1px solid var(--border);
+    border-radius:10px;
+    padding:9px 12px;
+    white-space:nowrap;
+    cursor:pointer;
+  }
+  .custom-range-row .custom-range-clear:active{
+    background:var(--surface-alt);
   }
 
   select{
@@ -705,10 +733,11 @@
         <select id="rangeSelect" aria-label="出題範囲の具体的な区間" style="margin-top:12px;"></select>
         <div class="custom-range-row" id="customRangeRow" hidden>
           <label class="custom-range-label" for="customStart">開始</label>
-          <select id="customStart" aria-label="開始番号"></select>
+          <input type="number" id="customStart" aria-label="開始番号" inputmode="numeric" min="1" max="330" placeholder="1">
           <span class="custom-range-sep">〜</span>
           <label class="custom-range-label" for="customEnd">終了</label>
-          <select id="customEnd" aria-label="終了番号"></select>
+          <input type="number" id="customEnd" aria-label="終了番号" inputmode="numeric" min="1" max="330" placeholder="330">
+          <button type="button" class="custom-range-clear" id="customClearBtn">クリア</button>
         </div>
         <p class="summary-line" id="summaryText"></p>
       </div>
@@ -1343,30 +1372,12 @@ function buildRangesForChunk(chunk){
   return ranges;
 }
 
-function populateCustomSelects(){
-  const startSel = $('customStart');
-  const endSel = $('customEnd');
-  if(startSel.options.length === 0){
-    for(let i=1;i<=330;i++){
-      const opt1 = document.createElement('option');
-      opt1.value = i; opt1.textContent = `${i}番`;
-      startSel.appendChild(opt1);
-      const opt2 = document.createElement('option');
-      opt2.value = i; opt2.textContent = `${i}番`;
-      endSel.appendChild(opt2);
-    }
-    startSel.value = 1;
-    endSel.value = 330;
-  }
-}
-
 function populateRangeSelect(chunk){
   const sel = $('rangeSelect');
   const customRow = $('customRangeRow');
   if(chunk === 'custom'){
     sel.hidden = true;
     customRow.hidden = false;
-    populateCustomSelects();
     currentRanges = [];
     return;
   }
@@ -1386,8 +1397,11 @@ function populateRangeSelect(chunk){
 function getSelectedPool(){
   const chunkEl = document.querySelector('input[name="chunk"]:checked');
   if(chunkEl && chunkEl.value === 'custom'){
-    const rawStart = parseInt($('customStart').value || 1, 10);
-    const rawEnd = parseInt($('customEnd').value || 330, 10);
+    const clamp = n => Math.min(330, Math.max(1, n));
+    const parsedStart = parseInt($('customStart').value, 10);
+    const parsedEnd = parseInt($('customEnd').value, 10);
+    const rawStart = clamp(isNaN(parsedStart) ? 1 : parsedStart);
+    const rawEnd = clamp(isNaN(parsedEnd) ? 330 : parsedEnd);
     const start = Math.min(rawStart, rawEnd);
     const end = Math.max(rawStart, rawEnd);
     const range = {start, end, label:`${start}〜${end}番（${end-start+1}語・カスタム）`, count:end-start+1};
@@ -1797,8 +1811,14 @@ function wireEvents(){
     });
   });
   $('rangeSelect').addEventListener('change', updateSelectionSummary);
-  $('customStart').addEventListener('change', updateSelectionSummary);
-  $('customEnd').addEventListener('change', updateSelectionSummary);
+  $('customStart').addEventListener('input', updateSelectionSummary);
+  $('customEnd').addEventListener('input', updateSelectionSummary);
+  $('customClearBtn').addEventListener('click', ()=>{
+    $('customStart').value = '';
+    $('customEnd').value = '';
+    updateSelectionSummary();
+    $('customStart').focus();
+  });
   document.querySelectorAll('input[name="count"]').forEach(el=>{
     el.addEventListener('change', updateSelectionSummary);
   });
