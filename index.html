@@ -1075,6 +1075,29 @@ function formatDateLabel(dateStr){
   const days = ['日','月','火','水','木','金','土'];
   return `${d.getFullYear()}年${d.getMonth()+1}月${d.getDate()}日（${days[d.getDay()]}）`;
 }
+/* ---------- custom-range memory (remembers the last typed 開始/終了) ---------- */
+const CUSTOM_RANGE_KEY = 'irohaniKotanCustomRange';
+function loadSavedCustomRange(){
+  try{
+    const raw = localStorage.getItem(CUSTOM_RANGE_KEY);
+    if(!raw) return;
+    const saved = JSON.parse(raw);
+    if(saved && saved.start) $('customStart').value = saved.start;
+    if(saved && saved.end) $('customEnd').value = saved.end;
+  }catch(e){}
+}
+function saveCustomRange(){
+  try{
+    const s = $('customStart').value;
+    const e = $('customEnd').value;
+    if(s || e){
+      localStorage.setItem(CUSTOM_RANGE_KEY, JSON.stringify({start:s, end:e}));
+    } else {
+      localStorage.removeItem(CUSTOM_RANGE_KEY);
+    }
+  }catch(err){}
+}
+
 function loadHistory(){
   try{
     const raw = localStorage.getItem('irohaniKotanHistory');
@@ -1811,11 +1834,12 @@ function wireEvents(){
     });
   });
   $('rangeSelect').addEventListener('change', updateSelectionSummary);
-  $('customStart').addEventListener('input', updateSelectionSummary);
-  $('customEnd').addEventListener('input', updateSelectionSummary);
+  $('customStart').addEventListener('input', ()=>{ updateSelectionSummary(); saveCustomRange(); });
+  $('customEnd').addEventListener('input', ()=>{ updateSelectionSummary(); saveCustomRange(); });
   $('customClearBtn').addEventListener('click', ()=>{
     $('customStart').value = '';
     $('customEnd').value = '';
+    saveCustomRange();
     updateSelectionSummary();
     $('customStart').focus();
   });
@@ -1929,6 +1953,7 @@ function restoreFromSnapshot(data){
 
 function start(initialData){
   populateRangeSelect(document.querySelector('input[name="chunk"]:checked').value);
+  loadSavedCustomRange();
   wireEvents();
   try{
     if(initialData && Object.keys(initialData).length){
