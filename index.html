@@ -147,6 +147,35 @@
     outline:2px solid var(--accent-strong);
     outline-offset:2px;
   }
+  #reverseGroup label{
+    font-size:6.5px;
+    padding:4px 11px;
+    background:#E3F2FB;
+    border-color:#AEDFF5;
+    color:#1F5C78;
+  }
+  #reverseGroup input:checked + label{
+    background:#3FA9D6;
+    border-color:#3FA9D6;
+    color:#FFFFFF;
+  }
+  .start-row{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    margin-top:22px;
+  }
+  .start-row .btn-primary{
+    width:auto;
+    flex:1 1 auto;
+    margin-top:0;
+  }
+  .start-row #reverseGroup{
+    flex:0 0 auto;
+    overflow:visible;
+    margin:0;
+    padding:0;
+  }
 
   .custom-range-row{
     display:flex;
@@ -452,12 +481,21 @@
     margin:0;
     text-wrap:balance;
   }
+  .word-text.is-meaning{
+    white-space:pre-line;
+    font-size:clamp(15px,4.2vw,20px);
+    line-height:1.5;
+    text-wrap:initial;
+  }
   .options{
     display:grid;
     grid-template-columns:1fr 1fr;
     grid-template-rows:repeat(3, auto);
     grid-auto-flow:column;
     gap:7px;
+  }
+  .options.choices-8{
+    grid-template-rows:repeat(4, auto);
   }
   @media (max-width:360px){
     .options{ grid-template-columns:1fr; grid-auto-flow:row; }
@@ -785,6 +823,18 @@
   }
   .report-table th{ color:var(--ink-soft); font-size:11px; font-weight:700; }
   .report-score{ font-weight:800; color:var(--accent-strong); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .rev-badge{
+    display:inline-block;
+    font-size:10.5px;
+    font-weight:700;
+    color:#1F5C78;
+    background:#E3F2FB;
+    border:1px solid #AEDFF5;
+    border-radius:999px;
+    padding:1px 7px;
+    margin-left:5px;
+    vertical-align:middle;
+  }
   .report-empty{
     padding:22px 10px;
     text-align:center;
@@ -883,7 +933,13 @@
         </fieldset>
       </div>
 
-      <button type="button" class="btn btn-primary" id="startBtn">この範囲でテストを始める</button>
+      <div class="start-row">
+        <button type="button" class="btn btn-primary" id="startBtn">テスト開始！</button>
+        <div class="pill-group" id="reverseGroup">
+          <input type="checkbox" id="reverseToggle">
+          <label for="reverseToggle">逆モード</label>
+        </div>
+      </div>
     </div>
 
     <div class="card gauge-card">
@@ -910,7 +966,7 @@
 
       <div class="word-panel">
         <span class="word-no" id="wordNo">No.1</span>
-        <p class="word-prompt">この古語の現代語訳を選んでください</p>
+        <p class="word-prompt" id="wordPrompt">この古語の現代語訳を選んでください</p>
         <p class="word-text" id="wordText">見る</p>
       </div>
 
@@ -1016,7 +1072,9 @@ const $ = id => document.getElementById(id);
 // line instead of running them together, for easier reading on a phone.
 function formatMeaning(m){ return (m||'').replace(/／/g, '\n'); }
 const NUM_CHOICES = 6;
-const CIRCLED = ['①','②','③','④','⑤','⑥'];
+const NUM_CHOICES_REVERSE = 8;
+const CIRCLED = ['①','②','③','④','⑤','⑥','⑦','⑧'];
+function currentChoiceCount(){ return reverseMode ? NUM_CHOICES_REVERSE : NUM_CHOICES; }
 const TIME_LIMITS = {timed3:3000, timed5:5000, timed7:7000};
 function modeLabel(m){
   if(m==='timed3') return '3秒';
@@ -1066,6 +1124,7 @@ let timeLimitMs = 3000;
 let timerInterval = null;
 let timeRemaining = 0;
 let isWeakTraining = false;
+let reverseMode = false; // false: 単語→意味(6択)  true: 意味→単語(8択)
 
 /* ---------- audio (synthesized, no external assets) ---------- */
 function getAudioCtx(){
@@ -1339,6 +1398,19 @@ function saveAnswerMode(){
   }catch(e){}
 }
 
+const REVERSE_MODE_KEY = 'irohaniKotanReverseMode';
+function loadSavedReverseMode(){
+  try{
+    const saved = localStorage.getItem(REVERSE_MODE_KEY);
+    if(saved === '1') $('reverseToggle').checked = true;
+  }catch(e){}
+}
+function saveReverseMode(){
+  try{
+    localStorage.setItem(REVERSE_MODE_KEY, $('reverseToggle').checked ? '1' : '0');
+  }catch(e){}
+}
+
 /* ---------- weak-word tracking (per-device, stored only in this browser) ---------- */
 const WEAK_MASTERY_SETS = 5;
 function loadWeakStats(){
@@ -1553,6 +1625,7 @@ function startWeakTraining(){
   wrongCount = 0;
   mistakes = {};
   scheduledRepeat = new Set();
+  reverseMode = false;
   positionCounts = new Array(NUM_CHOICES).fill(0);
   selectedRangeInfo = {label:`苦手トレーニング（${effective}語）`};
   requestedCount = effective;
@@ -1600,7 +1673,7 @@ function renderReport(){
   todays.forEach(r=>{
     const tr = document.createElement('tr');
     tr.innerHTML =
-      `<td>${r.timeStr}</td><td></td><td>${modeLabel(r.answerMode || (r.timedMode ? 'timed3' : 'normal'))}</td>` +
+      `<td>${r.timeStr}</td><td></td><td>${modeLabel(r.answerMode || (r.timedMode ? 'timed3' : 'normal'))}${r.reverseMode ? '<span class="rev-badge">逆</span>' : ''}</td>` +
       `<td class="report-score">${r.score}点</td>`;
     tr.children[1].textContent = r.rangeLabel;
     tbody.appendChild(tr);
@@ -1686,53 +1759,59 @@ function pickBalancedPosition(){
   return choice;
 }
 
-function getDistractors(word, count){
+function getDistractors(word, count, field){
+  field = field || 'm';
   const cat = word.cat;
-  const sameCat = (WORDS_BY_CATEGORY[cat] || []).filter(w => w.no!==word.no && w.m!==word.m);
-  const otherCat = WORDS.filter(w => w.no!==word.no && w.m!==word.m && w.cat!==cat);
+  const sameCat = (WORDS_BY_CATEGORY[cat] || []).filter(w => w.no!==word.no && w[field]!==word[field]);
+  const otherCat = WORDS.filter(w => w.no!==word.no && w[field]!==word[field] && w.cat!==cat);
 
   // Rank same-category words by how confusable their meaning text is
   // (shared kanji/kana substrings), so verbs get verb-like distractors,
   // adjectives get adjective-like ones, etc. A touch of randomness keeps
   // repeated attempts from always showing the identical four options.
+  // (Ranking always compares the *meaning* text, even when the displayed
+  // field is the word itself, so that 逆モード distractors are still
+  // other words whose meaning is easy to confuse with the correct one.)
   const scored = sameCat.map(w => ({ w, s: meaningSimilarity(word.m, w.m) + Math.random()*0.75 }));
   scored.sort((a,b) => b.s - a.s);
 
   const out = [];
-  const seen = new Set([word.m]);
+  const seen = new Set([word[field]]);
   const topPool = shuffle(scored.slice(0, Math.max(count*3, 12)).map(x=>x.w));
   for(const w of topPool){
     if(out.length>=count) break;
-    if(seen.has(w.m)) continue;
-    seen.add(w.m);
-    out.push(w.m);
+    if(seen.has(w[field])) continue;
+    seen.add(w[field]);
+    out.push(w[field]);
   }
   // fall back to any remaining same-category word, then other categories,
   // in case a category pool is too small to fill every slot
   if(out.length<count){
     for(const w of shuffle(sameCat.slice())){
       if(out.length>=count) break;
-      if(seen.has(w.m)) continue;
-      seen.add(w.m); out.push(w.m);
+      if(seen.has(w[field])) continue;
+      seen.add(w[field]); out.push(w[field]);
     }
   }
   if(out.length<count){
     for(const w of shuffle(otherCat)){
       if(out.length>=count) break;
-      if(seen.has(w.m)) continue;
-      seen.add(w.m); out.push(w.m);
+      if(seen.has(w[field])) continue;
+      seen.add(w[field]); out.push(w[field]);
     }
   }
   return out;
 }
 
 function buildOptions(word){
-  const distractors = getDistractors(word, NUM_CHOICES-1);
+  const field = reverseMode ? 'w' : 'm';
+  const count = currentChoiceCount();
+  const distractors = getDistractors(word, count-1, field);
   const correctPos = pickBalancedPosition();
-  const options = new Array(NUM_CHOICES);
-  options[correctPos] = word.m;
+  const options = new Array(count);
+  options[correctPos] = word[field];
   let di = 0;
-  for(let i=0;i<NUM_CHOICES;i++){
+  for(let i=0;i<count;i++){
     if(i!==correctPos){ options[i] = distractors[di++]; }
   }
   return {options, correctPos};
@@ -1749,7 +1828,8 @@ function startQuiz(){
   wrongCount = 0;
   mistakes = {};
   scheduledRepeat = new Set();
-  positionCounts = new Array(NUM_CHOICES).fill(0);
+  reverseMode = $('reverseToggle').checked;
+  positionCounts = new Array(currentChoiceCount()).fill(0);
   selectedRangeInfo = range;
   requestedCount = reqCount;
   answerMode = document.querySelector('input[name="mode"]:checked').value;
@@ -1798,12 +1878,21 @@ function renderQuestion(){
   $('qNumber').textContent = `第${currentIndex+1}問`;
   updateStatsDisplay();
   $('wordNo').textContent = `No.${word.no}`;
-  $('wordText').textContent = word.w;
+  if(reverseMode){
+    $('wordPrompt').textContent = 'この意味にあう古語を選んでください';
+    $('wordText').textContent = formatMeaning(word.m);
+    $('wordText').classList.add('is-meaning');
+  } else {
+    $('wordPrompt').textContent = 'この古語の現代語訳を選んでください';
+    $('wordText').textContent = word.w;
+    $('wordText').classList.remove('is-meaning');
+  }
 
   const pct = Math.round((currentIndex/quizQueue.length)*100);
   $('progressBar').style.width = pct+'%';
 
   const container = $('optionsContainer');
+  container.className = 'options' + (currentOptions.options.length>6 ? ' choices-8' : '');
   container.innerHTML = '';
   currentOptions.options.forEach((text, i)=>{
     const btn = document.createElement('button');
@@ -1938,7 +2027,7 @@ function renderResult(){
   $('scorePct').textContent = score;
   $('resultDetail').innerHTML =
     `範囲: <strong>${selectedRangeInfo ? selectedRangeInfo.label : ''}</strong><br>` +
-    `解答モード: <strong>${modeLabel(answerMode)}</strong><br>` +
+    `解答モード: <strong>${modeLabel(answerMode)}</strong>${reverseMode ? '（逆モード・8択）' : ''}<br>` +
     `正解 <strong>${correctCount}</strong> ／ 出題 <strong>${totalAsked}</strong>（のべ・復習分を含む）` +
     (isWeakTraining ? `<br><span style="color:var(--gold);">苦手トレーニングの結果です。このセットで間違えなかった単語は、習得まで+1セット分カウントされました（累計${WEAK_MASTERY_SETS}セットで苦手リストから外れます）。</span>` : '');
 
@@ -1952,6 +2041,7 @@ function renderResult(){
     rangeLabel: selectedRangeInfo ? selectedRangeInfo.label : '',
     timedMode: timedMode,
     answerMode: answerMode,
+    reverseMode: reverseMode,
     correct: correctCount,
     total: totalAsked,
     score: score,
@@ -2078,6 +2168,7 @@ function wireEvents(){
   document.querySelectorAll('input[name="mode"]').forEach(el=>{
     el.addEventListener('change', saveAnswerMode);
   });
+  $('reverseToggle').addEventListener('change', saveReverseMode);
   $('startBtn').addEventListener('click', startQuiz);
   $('nextBtn').addEventListener('click', nextQuestion);
   $('retryBtn').addEventListener('click', ()=>{ if(isWeakTraining){ startWeakTraining(); } else { startQuiz(); } });
@@ -2110,6 +2201,7 @@ function getSnapshotData(){
       customEnd: $('customEnd').value,
       count: document.querySelector('input[name="count"]:checked') ? document.querySelector('input[name="count"]:checked').value : '20',
       mode: document.querySelector('input[name="mode"]:checked') ? document.querySelector('input[name="mode"]:checked').value : 'normal',
+      reverse: $('reverseToggle').checked,
     },
     quiz: (currentScreen==='quiz' || currentScreen==='result') ? {
       queueNos: quizQueue.map(w=>w.no),
@@ -2120,6 +2212,7 @@ function getSnapshotData(){
       requestedCount,
       timedMode,
       answerMode,
+      reverseMode,
       isWeakTraining,
       rangeLabel: selectedRangeInfo ? selectedRangeInfo.label : null,
     } : null
@@ -2145,6 +2238,7 @@ function restoreFromSnapshot(data){
   if(countEl) countEl.checked = true;
   const modeEl = document.querySelector(`input[name="mode"][value="${data.setup.mode}"]`);
   if(modeEl) modeEl.checked = true;
+  $('reverseToggle').checked = !!data.setup.reverse;
   updateSelectionSummary();
 
   if((data.screen==='quiz' || data.screen==='result') && data.quiz && data.quiz.queueNos && data.quiz.queueNos.length){
@@ -2158,7 +2252,8 @@ function restoreFromSnapshot(data){
       if(word) mistakes[no] = {word, count};
     });
     scheduledRepeat = new Set(data.quiz.scheduledRepeat || []);
-    positionCounts = data.quiz.positionCounts || new Array(NUM_CHOICES).fill(0);
+    reverseMode = !!data.quiz.reverseMode;
+    positionCounts = data.quiz.positionCounts || new Array(currentChoiceCount()).fill(0);
     requestedCount = data.quiz.requestedCount || 20;
     answerMode = data.quiz.answerMode || (data.quiz.timedMode ? 'timed3' : 'normal');
     timedMode = answerMode !== 'normal';
@@ -2187,6 +2282,7 @@ function start(initialData){
   populateRangeSelect(document.querySelector('input[name="chunk"]:checked').value);
   loadSavedCustomRange();
   loadSavedAnswerMode();
+  loadSavedReverseMode();
   wireEvents();
   try{
     if(initialData && Object.keys(initialData).length){
